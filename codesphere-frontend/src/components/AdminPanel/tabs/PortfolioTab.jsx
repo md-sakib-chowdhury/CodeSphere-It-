@@ -1,13 +1,19 @@
-import { useState, useEffect, useCallback } from 'react';
-import { FiPlus, FiEdit2, FiTrash2, FiX, FiUpload, FiExternalLink } from 'react-icons/fi';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+    FiPlus, FiEdit2, FiTrash2, FiX, FiUpload, FiUploadCloud,
+    FiExternalLink, FiGithub, FiSearch, FiStar,
+} from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import api from '../../../utils/api';
+import './PortfolioTab.css';
 
 const CATS = ['Web', 'E-commerce', 'SaaS', 'Mobile', 'Other'];
 
 // Images are stored as base64 text, so keep them reasonably small.
 // If your backend accepts bigger request bodies you can raise this.
 const MAX_IMAGE_MB = 3;
+
+const MAX_TAGS_ON_CARD = 3;
 
 const EMPTY = {
     title: '', subtitle: '', description: '', image: '',
@@ -23,20 +29,6 @@ function hasChanges(form, initial) {
     );
 }
 
-const featuredBadgeStyle = {
-    display: 'inline-block',
-    marginLeft: 8,
-    padding: '2px 8px',
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.03em',
-    color: 'var(--green-600)',
-    background: 'var(--green-50)',
-    border: '1px solid var(--green-100)',
-    verticalAlign: 'middle',
-};
-
 export default function PortfolioTab() {
     const [projects, setProjects] = useState([]);
     const [showModal, setShowModal] = useState(false);
@@ -47,6 +39,10 @@ export default function PortfolioTab() {
     const [preview, setPreview] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+
+    // list filters
+    const [query, setQuery] = useState('');
+    const [activeCat, setActiveCat] = useState('All');
 
     const isDirty = showModal && hasChanges(form, initialForm);
 
@@ -81,6 +77,32 @@ export default function PortfolioTab() {
         };
     }, [showModal, requestClose]);
 
+    // ---- list: counts per category and the filtered result ----
+    const counts = useMemo(() => {
+        const result = { All: projects.length };
+        CATS.forEach((c) => { result[c] = 0; });
+        projects.forEach((p) => {
+            if (result[p.category] !== undefined) result[p.category] += 1;
+        });
+        return result;
+    }, [projects]);
+
+    const visible = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        return projects.filter((p) => {
+            if (activeCat !== 'All' && p.category !== activeCat) return false;
+            if (!q) return true;
+            const haystack = [p.title, p.subtitle, p.category, ...(p.tags || [])].join(' ').toLowerCase();
+            return haystack.includes(q);
+        });
+    }, [projects, query, activeCat]);
+
+    const clearFilters = () => {
+        setQuery('');
+        setActiveCat('All');
+    };
+
+    // ---- modal ----
     const openModal = (project) => {
         // merge with EMPTY so older projects (e.g. without a subtitle) never
         // give an undefined value to a controlled input
@@ -164,7 +186,7 @@ export default function PortfolioTab() {
     };
 
     return (
-        <div>
+        <div className="pt-tab">
             <div className="admin-page-header">
                 <div>
                     <h2>Portfolio Projects</h2>
@@ -178,54 +200,146 @@ export default function PortfolioTab() {
                 </button>
             </div>
 
-            <div className="admin-table-wrap">
-                {loading ? (
-                    <p className="admin-empty">Loading...</p>
-                ) : projects.length === 0 ? (
-                    <p className="admin-empty">No projects yet. Add your first one!</p>
-                ) : (
-                    projects.map((p) => (
-                        <div key={p._id} className="admin-list-item">
-                            {p.image ? (
-                                <img src={p.image} alt={p.title} className="admin-list-thumb" />
-                            ) : (
-                                <div className="admin-list-thumb" style={{ background: 'var(--blue-600)' }}>
-                                    {(p.title || '').slice(0, 2).toUpperCase()}
-                                </div>
-                            )}
-                            <div className="admin-list-info">
-                                <div className="admin-list-title">
-                                    {p.title}
-                                    {p.featured && <span style={featuredBadgeStyle}>Featured</span>}
-                                </div>
-                                <div className="admin-list-sub">
-                                    {[p.category, p.subtitle, p.tags?.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}
-                                </div>
-                            </div>
-                            <div className="admin-list-actions">
-                                {p.liveUrl && (
-                                    <a
-                                        className="admin-icon-btn"
-                                        href={p.liveUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        aria-label={`Open ${p.title} live site`}
-                                    >
-                                        <FiExternalLink size={15} />
-                                    </a>
-                                )}
-                                <button className="admin-icon-btn" onClick={() => openModal(p)} aria-label={`Edit ${p.title}`}>
-                                    <FiEdit2 size={15} />
-                                </button>
-                                <button className="admin-icon-btn danger" onClick={() => handleDelete(p)} aria-label={`Delete ${p.title}`}>
-                                    <FiTrash2 size={15} />
-                                </button>
-                            </div>
-                        </div>
-                    ))
-                )}
-            </div>
+            {/* ---------------- Search + category filters ---------------- */}
+            {!loading && projects.length > 0 && (
+                <div className="pt-toolbar">
+                    <div className="pt-search">
+                        <FiSearch size={15} />
+                        <input
+                            type="search"
+                            placeholder="Search by title, tag or category..."
+                            aria-label="Search projects"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                        />
+                    </div>
+                    <div className="pt-filters" role="group" aria-label="Filter by category">
+                        {['All', ...CATS].map((cat) => (
+                            <button
+                                key={cat}
+                                type="button"
+                                className={`pt-filter ${activeCat === cat ? 'active' : ''}`}
+                                aria-pressed={activeCat === cat}
+                                onClick={() => setActiveCat(cat)}
+                            >
+                                {cat}
+                                <span className="pt-filter-count">{counts[cat]}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
 
+            {/* ---------------- Project cards ---------------- */}
+            {loading ? (
+                <div className="pt-grid" aria-busy="true">
+                    {[0, 1, 2].map((n) => <div key={n} className="pt-skeleton" />)}
+                </div>
+            ) : projects.length === 0 ? (
+                <div className="pt-empty">
+                    No projects yet. Add your first one!
+                    <div>
+                        <button className="admin-btn admin-btn-primary admin-btn-sm" onClick={() => openModal(null)}>
+                            <FiPlus size={14} /> Add Project
+                        </button>
+                    </div>
+                </div>
+            ) : visible.length === 0 ? (
+                <div className="pt-empty">
+                    No projects match your search.
+                    <div>
+                        <button className="admin-btn admin-btn-outline admin-btn-sm" onClick={clearFilters}>
+                            Clear filters
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <div className="pt-grid">
+                    {visible.map((p) => {
+                        const tags = p.tags || [];
+                        return (
+                            <article key={p._id} className="pt-card">
+                                <div className="pt-thumb">
+                                    {p.image ? (
+                                        <img src={p.image} alt={p.title} loading="lazy" />
+                                    ) : (
+                                        <div className="pt-thumb-fallback" aria-hidden="true">
+                                            {(p.title || '').slice(0, 2).toUpperCase()}
+                                        </div>
+                                    )}
+                                    {p.featured && (
+                                        <span className="pt-badge"><FiStar size={11} /> Featured</span>
+                                    )}
+                                </div>
+
+                                <div className="pt-body">
+                                    <span className="pt-cat">{p.category}</span>
+                                    <h3 className="pt-title">{p.title}</h3>
+                                    {p.subtitle && <p className="pt-subtitle">{p.subtitle}</p>}
+                                    {tags.length > 0 && (
+                                        <div className="pt-tags">
+                                            {tags.slice(0, MAX_TAGS_ON_CARD).map((t) => (
+                                                <span key={t} className="pt-tag">{t}</span>
+                                            ))}
+                                            {tags.length > MAX_TAGS_ON_CARD && (
+                                                <span className="pt-tag pt-tag-more">+{tags.length - MAX_TAGS_ON_CARD}</span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="pt-actions">
+                                    {p.liveUrl && (
+                                        <a
+                                            className="pt-icon-btn"
+                                            href={p.liveUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Open live site"
+                                            aria-label={`Open ${p.title} live site`}
+                                        >
+                                            <FiExternalLink size={15} />
+                                        </a>
+                                    )}
+                                    {p.githubUrl && (
+                                        <a
+                                            className="pt-icon-btn"
+                                            href={p.githubUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Open GitHub repository"
+                                            aria-label={`Open ${p.title} on GitHub`}
+                                        >
+                                            <FiGithub size={15} />
+                                        </a>
+                                    )}
+                                    <span className="pt-actions-spacer" />
+                                    <button
+                                        type="button"
+                                        className="pt-icon-btn"
+                                        onClick={() => openModal(p)}
+                                        title="Edit"
+                                        aria-label={`Edit ${p.title}`}
+                                    >
+                                        <FiEdit2 size={15} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="pt-icon-btn danger"
+                                        onClick={() => handleDelete(p)}
+                                        title="Delete"
+                                        aria-label={`Delete ${p.title}`}
+                                    >
+                                        <FiTrash2 size={15} />
+                                    </button>
+                                </div>
+                            </article>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* ---------------- Add / Edit modal ---------------- */}
             {showModal && (
                 <div className="admin-modal-overlay" onClick={requestClose}>
                     <div
@@ -245,18 +359,27 @@ export default function PortfolioTab() {
                         <form onSubmit={handleSubmit}>
                             <div className="admin-form-group">
                                 <label>Project Image</label>
-                                {preview && <img src={preview} alt="preview" className="admin-image-preview" />}
-                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: preview ? 8 : 0 }}>
-                                    <label className="admin-btn admin-btn-outline admin-btn-sm" style={{ width: 'fit-content', cursor: 'pointer' }}>
-                                        <FiUpload size={14} /> {preview ? 'Change Image' : 'Upload Image'}
+                                {preview ? (
+                                    <div className="pt-dropzone-preview">
+                                        <img src={preview} alt="Project preview" />
+                                        <div className="pt-dropzone-actions">
+                                            <label className="admin-btn admin-btn-outline admin-btn-sm" style={{ cursor: 'pointer' }}>
+                                                <FiUpload size={14} /> Change
+                                                <input type="file" accept="image/*" onChange={handleImage} style={{ display: 'none' }} />
+                                            </label>
+                                            <button type="button" className="admin-btn admin-btn-outline admin-btn-sm" onClick={removeImage}>
+                                                <FiX size={13} /> Remove
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <label className="pt-dropzone-empty">
+                                        <FiUploadCloud size={22} />
+                                        <strong>Click to upload an image</strong>
+                                        <small>PNG or JPG, up to {MAX_IMAGE_MB} MB</small>
                                         <input type="file" accept="image/*" onChange={handleImage} style={{ display: 'none' }} />
                                     </label>
-                                    {preview && (
-                                        <button type="button" className="admin-btn admin-btn-outline admin-btn-sm" onClick={removeImage}>
-                                            <FiX size={13} /> Remove
-                                        </button>
-                                    )}
-                                </div>
+                                )}
                             </div>
 
                             <div className="admin-form-group">
@@ -295,11 +418,18 @@ export default function PortfolioTab() {
                                     </select>
                                 </div>
                                 <div className="admin-form-group">
-                                    <label>Featured?</label>
-                                    <select value={form.featured ? 'yes' : 'no'} onChange={(e) => setField('featured', e.target.value === 'yes')}>
-                                        <option value="no">No</option>
-                                        <option value="yes">Yes</option>
-                                    </select>
+                                    <label>Featured</label>
+                                    <label className="pt-check">
+                                        <input
+                                            type="checkbox"
+                                            checked={!!form.featured}
+                                            onChange={(e) => setField('featured', e.target.checked)}
+                                        />
+                                        <span>
+                                            Show as featured
+                                            <small>Gets a "Featured" badge on the website</small>
+                                        </span>
+                                    </label>
                                 </div>
                             </div>
 
